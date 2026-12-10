@@ -1,0 +1,29 @@
+# IDE configuration
+.idea/
+.vscode/
+*.iml
+
+# Environment and sensitive files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties
+
+# Flutter generated files
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Laravel PHP
+vendor/
+node_modules/
+
+# Rust
+target/
+
+# Operating system files
+.DS_Store
+Thumbs.db
