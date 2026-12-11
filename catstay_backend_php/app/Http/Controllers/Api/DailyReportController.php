@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Services\GoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -11,6 +12,42 @@ use Carbon\Carbon;
 
 class DailyReportController extends Controller
 {
+
+    public function __construct(private GoService $goService)
+    {
+    }
+
+    private function createNotification(
+        Booking $booking,
+        string $event,
+        string $title,
+        string $message,
+        string $type
+    ): void {
+        $notification = $this->goService->processNotification(
+            $event,
+            (int) $booking->user_id,
+            (int) $booking->id,
+            $booking->booking_code,
+            $booking->cat->name
+        );
+
+        if ($notification === null || ($notification['type'] ?? null) !== $type) {
+            $notification = [
+                'title' => $title,
+                'message' => $message,
+            ];
+        }
+
+        $booking->user->catstayNotifications()->create([
+            'booking_id' => $booking->id,
+            'title' => $notification['title'],
+            'message' => $notification['message'],
+            'type' => $type,
+            'is_read' => false,
+        ]);
+    }
+
     // ==========================================
     // MEMERIKSA HAK AKSES PETUGAS
     // ==========================================
@@ -203,17 +240,14 @@ class DailyReportController extends Controller
 
             // Membuat notifikasi untuk pemilik kucing
 
-            $booking->user
-                ->catstayNotifications()
-                ->create([
-                    'booking_id' => $booking->id,
-                    'title' => 'Laporan Harian Tersedia',
-                    'message' => 'Laporan kondisi harian '
-                        . $booking->cat->name
-                        . ' sudah tersedia.',
-                    'type' => 'daily_report',
-                    'is_read' => false,
-                ]);
+            $this->createNotification(
+                $booking,
+                'daily_report',
+                'Laporan Harian Tersedia',
+                'Laporan kondisi harian ' . $booking->cat->name
+                    . ' sudah tersedia.',
+                'daily_report'
+            );
 
             return response()->json([
                 'success' => true,

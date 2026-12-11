@@ -3,19 +3,15 @@ services:
     image: mariadb:11.4
     container_name: catstay_db
     restart: unless-stopped
-
     environment:
       MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
       MARIADB_DATABASE: ${DB_DATABASE}
       MARIADB_USER: ${DB_USERNAME}
       MARIADB_PASSWORD: ${DB_PASSWORD}
-
     ports:
       - "127.0.0.1:${DB_PORT}:3306"
-
     volumes:
       - catstay_db_data:/var/lib/mysql
-
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -26,18 +22,13 @@ services:
     build:
       context: ./catstay_backend_php
       dockerfile: Dockerfile
-
     container_name: catstay_php
     restart: unless-stopped
-
     working_dir: /var/www/html
-
     volumes:
       - ./catstay_backend_php:/var/www/html
-
     ports:
       - "127.0.0.1:8000:8000"
-
     environment:
       DB_CONNECTION: mysql
       DB_HOST: mariadb
@@ -45,10 +36,45 @@ services:
       DB_DATABASE: ${DB_DATABASE}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
-
     depends_on:
       mariadb:
         condition: service_healthy
+
+  rust:
+    build:
+      context: ./catstay_backend_rust
+      dockerfile: Dockerfile
+    container_name: catstay_rust
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8001:8001"
+
+  go:
+    build:
+      context: ./catstay_backend_go
+      dockerfile: Dockerfile
+    container_name: catstay_go
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8002"
+
+  fastapi:
+    image: catstay-fastapi
+    build:
+      context: ./catstay_backend_fastapi
+      dockerfile: Dockerfile
+    container_name: catstay_fastapi
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8003:8003"
+    environment:
+      LARAVEL_URL: http://laravel:8000
+      RUST_URL: http://rust:8001
+      GO_URL: http://go:8002
+    depends_on:
+      - laravel
+      - rust
+      - go
 
 volumes:
   catstay_db_data:

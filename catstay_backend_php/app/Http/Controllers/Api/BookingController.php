@@ -6,14 +6,27 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Room;
 use App\Models\AdditionalService;
+use App\Services\RustService;
+use App\Services\GoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
 
 class BookingController extends Controller
 {
+    // ==========================================
+    // MICROSERVICE
+    // ==========================================
+
+    public function __construct(
+        private RustService $rustService,
+        private GoService $goService
+    ) {
+    }
+
     // ==========================================
     // MENAMPILKAN DAFTAR PEMESANAN
     // ==========================================
@@ -63,6 +76,7 @@ class BookingController extends Controller
         Request $request,
         array $validated
     ): array {
+
         $cat = $request->user()
             ->cats()
             ->lockForUpdate()
@@ -70,7 +84,9 @@ class BookingController extends Controller
 
         if (!$cat) {
             throw ValidationException::withMessages([
-                'cat_id' => ['Data kucing tidak ditemukan.'],
+                'cat_id' => [
+                    'Data kucing tidak ditemukan.'
+                ],
             ]);
         }
 
@@ -80,14 +96,23 @@ class BookingController extends Controller
 
         if (!$room) {
             throw ValidationException::withMessages([
-                'room_id' => ['Kamar tidak tersedia.'],
+                'room_id' => [
+                    'Kamar tidak tersedia.'
+                ],
             ]);
         }
 
-        $checkIn = Carbon::parse($validated['check_in']);
-        $checkOut = Carbon::parse($validated['check_out']);
+        $checkIn = Carbon::parse(
+            $validated['check_in']
+        );
 
-        $duration = (int) $checkIn->diffInDays($checkOut);
+        $checkOut = Carbon::parse(
+            $validated['check_out']
+        );
+
+        $duration = (int) $checkIn->diffInDays(
+            $checkOut
+        );
 
         if ($duration > 365) {
             throw ValidationException::withMessages([
@@ -103,13 +128,25 @@ class BookingController extends Controller
             'checked_in',
         ];
 
-        // Mencegah pemesanan ganda untuk kucing yang sama
+        // Mencegah pemesanan ganda
 
-        $catHasBooking = Booking::where('cat_id', $cat->id)
+        $catHasBooking = Booking::where(
+                'cat_id',
+                $cat->id
+            )
             ->whereIn('status', $activeStatuses)
-            ->where('check_in', '<', $validated['check_out'])
-            ->where('check_out', '>', $validated['check_in'])
-            ->exists();
+            ->where(
+                'check_in',
+                '<',
+                $validated['check_out']
+            )
+            ->where(
+                'check_out',
+                '>',
+                $validated['check_in']
+            )
+            ->lockForUpdate()
+            ->first(['id']);
 
         if ($catHasBooking) {
             throw ValidationException::withMessages([
@@ -119,55 +156,132 @@ class BookingController extends Controller
             ]);
         }
 
-        // Mengambil pemesanan kamar yang tanggalnya bertabrakan
+        // Mengambil pemesanan kamar
 
-        $existingBookings = Booking::where('room_id', $room->id)
+        $existingBookings = Booking::where(
+                'room_id',
+                $room->id
+            )
             ->whereIn('status', $activeStatuses)
-            ->where('check_in', '<', $validated['check_out'])
-            ->where('check_out', '>', $validated['check_in'])
-            ->get(['check_in', 'check_out']);
+            ->where(
+                'check_in',
+                '<',
+                $validated['check_out']
+            )
+            ->where(
+                'check_out',
+                '>',
+                $validated['check_in']
+            )
+            ->lockForUpdate()
+            ->get([
+                'check_in',
+                'check_out',
+                'status',
+            ]);
 
-        // Memeriksa kapasitas kamar setiap hari
+        // ==========================================
+        // INTEGRASI RUST - KETERSEDIAAN KAMAR
+        // ==========================================
+
+        $rustBookings = $existingBookings
+            ->map(function ($booking) {
+                return [
+                    'check_in' => $booking->check_in
+                        ->format('Y-m-d'),
+
+                    'check_out' => $booking->check_out
+                        ->format('Y-m-d'),
+
+                    'status' => $booking->status,
+                ];
+            })
+            ->values()
+            ->all();
+
+        $rustAvailability = $this->rustService
+            ->availability(
+                $validated['check_in'],
+                $validated['check_out'],
+                (int) $room->capacity,
+                $rustBookings
+            );
+
+        // Validasi kapasitas lokal Laravel
 
         $date = $checkIn->copy();
+        $localAvailable = true;
+        $fullDate = null;
 
         while ($date->lt($checkOut)) {
 
             $occupied = $existingBookings->filter(
                 function ($booking) use ($date) {
+
                     return $booking->check_in->lte($date)
                         && $booking->check_out->gt($date);
                 }
             )->count();
 
             if ($occupied >= $room->capacity) {
-                throw ValidationException::withMessages([
-                    'room_id' => [
-                        'Kamar penuh pada tanggal '
-                        . $date->format('d/m/Y')
-                    ],
-                ]);
+                $localAvailable = false;
+                $fullDate = $date->format('d/m/Y');
+                break;
             }
 
             $date->addDay();
         }
 
-        // Menghitung biaya kamar
+        // Membandingkan hasil Rust dan Laravel
+
+        if (
+            $rustAvailability !== null &&
+            ($rustAvailability['available'] ?? null)
+                !== $localAvailable
+        ) {
+            Log::warning(
+                'Rust availability result mismatch',
+                [
+                    'room_id' => $room->id,
+                ]
+            );
+        }
+
+        // Laravel tetap menentukan ketersediaan akhir
+
+        if (!$localAvailable) {
+            throw ValidationException::withMessages([
+                'room_id' => [
+                    'Kamar penuh pada tanggal '
+                    . $fullDate
+                ],
+            ]);
+        }
+
+        // ==========================================
+        // MENGHITUNG BIAYA KAMAR
+        // ==========================================
 
         $roomPrice = (int) $room->price_per_day;
         $roomTotal = $roomPrice * $duration;
 
         // Mengambil layanan tambahan dari database
 
-        $serviceIds = $validated['additional_services'] ?? [];
+        $serviceIds = $validated[
+            'additional_services'
+        ] ?? [];
 
-        $services = AdditionalService::whereIn('id', $serviceIds)
+        $services = AdditionalService::whereIn(
+                'id',
+                $serviceIds
+            )
             ->where('is_active', true)
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
 
         if ($services->count() !== count($serviceIds)) {
+
             throw ValidationException::withMessages([
                 'additional_services' => [
                     'Terdapat layanan tambahan yang tidak tersedia.'
@@ -175,9 +289,78 @@ class BookingController extends Controller
             ]);
         }
 
-        $additionalTotal = (int) $services->sum('price');
+        $additionalTotal = (int) $services->sum(
+            'price'
+        );
 
         $totalPrice = $roomTotal + $additionalTotal;
+
+        // ==========================================
+        // INTEGRASI RUST - ESTIMASI BIAYA
+        // ==========================================
+
+        $servicePrices = $services
+            ->map(function ($service) {
+                return (int) $service->price;
+            })
+            ->values()
+            ->all();
+
+        $rustEstimate = $this->rustService->estimate(
+            $validated['check_in'],
+            $validated['check_out'],
+            $roomPrice,
+            $servicePrices
+        );
+
+        // Menggunakan hasil Rust jika sesuai
+        // dengan perhitungan database Laravel
+
+        $localEstimate = [
+            'duration' => $duration,
+            'room_price' => $roomPrice,
+            'room_total' => $roomTotal,
+            'additional_total' => $additionalTotal,
+            'total_price' => $totalPrice,
+        ];
+
+        if ($rustEstimate !== null) {
+
+            $validEstimate = true;
+
+            foreach ($localEstimate as $key => $value) {
+
+                if (
+                    !isset($rustEstimate[$key]) ||
+                    !is_int($rustEstimate[$key]) ||
+                    $rustEstimate[$key] !== $value
+                ) {
+                    $validEstimate = false;
+                    break;
+                }
+            }
+
+            if ($validEstimate) {
+
+                $duration = $rustEstimate['duration'];
+                $roomPrice = $rustEstimate['room_price'];
+                $roomTotal = $rustEstimate['room_total'];
+
+                $additionalTotal =
+                    $rustEstimate['additional_total'];
+
+                $totalPrice = $rustEstimate['total_price'];
+
+            } else {
+
+                Log::warning(
+                    'Rust estimate result mismatch',
+                    [
+                        'room_id' => $room->id,
+                    ]
+                );
+            }
+        }
 
         return [
             'cat' => $cat,
@@ -192,6 +375,63 @@ class BookingController extends Controller
     }
 
     // ==========================================
+    // INTEGRASI GO - NOTIFIKASI PEMESANAN
+    // ==========================================
+
+    private function createBookingNotification(
+        Booking $booking,
+        string $event
+    ): void {
+
+        $notification = $this->goService
+            ->processNotification(
+                $event,
+                (int) $booking->user_id,
+                (int) $booking->id,
+                $booking->booking_code,
+                $booking->cat->name
+            );
+
+        // Fallback apabila Go tidak tersedia
+        // atau mengembalikan jenis yang tidak sesuai
+
+        if (
+            $notification === null ||
+            ($notification['type'] ?? null) !== 'booking'
+        ) {
+
+            if ($event === 'booking_created') {
+
+                $title = 'Pesanan Berhasil Dibuat';
+
+                $message = 'Pemesanan '
+                    . $booking->booking_code
+                    . ' berhasil dibuat.';
+
+            } else {
+
+                $title = 'Pesanan Dibatalkan';
+
+                $message = 'Pemesanan '
+                    . $booking->booking_code
+                    . ' telah dibatalkan.';
+            }
+
+            $notification = [
+                'booking_id' => $booking->id,
+                'title' => $title,
+                'message' => $message,
+                'type' => 'booking',
+                'is_read' => false,
+            ];
+        }
+
+        $booking->user
+            ->catstayNotifications()
+            ->create($notification);
+    }
+
+    // ==========================================
     // ESTIMASI BIAYA PEMESANAN
     // ==========================================
 
@@ -199,15 +439,17 @@ class BookingController extends Controller
     {
         $validated = $this->validateBooking($request);
 
-        $calculation = DB::transaction(function () use (
-            $request,
-            $validated
-        ) {
-            return $this->calculateBooking(
-                $request,
-                $validated
-            );
-        }, 3);
+        $calculation = DB::transaction(
+            function () use ($request, $validated) {
+
+                return $this->calculateBooking(
+                    $request,
+                    $validated
+                );
+
+            },
+            3
+        );
 
         return response()->json([
             'success' => true,
@@ -220,9 +462,15 @@ class BookingController extends Controller
                 'duration' => $calculation['duration'],
                 'room_price' => $calculation['room_price'],
                 'room_total' => $calculation['room_total'],
-                'additional_services' => $calculation['services'],
-                'additional_total' => $calculation['additional_total'],
-                'total_price' => $calculation['total_price'],
+
+                'additional_services' =>
+                    $calculation['services'],
+
+                'additional_total' =>
+                    $calculation['additional_total'],
+
+                'total_price' =>
+                    $calculation['total_price'],
             ],
         ]);
     }
@@ -235,70 +483,87 @@ class BookingController extends Controller
     {
         $validated = $this->validateBooking($request);
 
-        $booking = DB::transaction(function () use (
-            $request,
-            $validated
-        ) {
-            $calculation = $this->calculateBooking(
-                $request,
-                $validated
-            );
+        $booking = DB::transaction(
+            function () use ($request, $validated) {
 
-            // Membuat kode pemesanan unik
+                $calculation = $this->calculateBooking(
+                    $request,
+                    $validated
+                );
 
-            $bookingCode = 'CS-' . Str::ulid();
+                $bookingCode = 'CS-' . Str::ulid();
 
-            $booking = $request->user()
-                ->bookings()
-                ->create([
-                    'booking_code' => $bookingCode,
-                    'cat_id' => $calculation['cat']->id,
-                    'room_id' => $calculation['room']->id,
-                    'check_in' => $validated['check_in'],
-                    'check_out' => $validated['check_out'],
-                    'duration' => $calculation['duration'],
-                    'room_price' => $calculation['room_price'],
-                    'room_total' => $calculation['room_total'],
-                    'additional_total' => $calculation['additional_total'],
-                    'total_price' => $calculation['total_price'],
-                    'notes' => $validated['notes'] ?? null,
-                    'status' => 'pending',
+                $booking = $request->user()
+                    ->bookings()
+                    ->create([
+                        'booking_code' => $bookingCode,
+
+                        'cat_id' =>
+                            $calculation['cat']->id,
+
+                        'room_id' =>
+                            $calculation['room']->id,
+
+                        'check_in' =>
+                            $validated['check_in'],
+
+                        'check_out' =>
+                            $validated['check_out'],
+
+                        'duration' =>
+                            $calculation['duration'],
+
+                        'room_price' =>
+                            $calculation['room_price'],
+
+                        'room_total' =>
+                            $calculation['room_total'],
+
+                        'additional_total' =>
+                            $calculation['additional_total'],
+
+                        'total_price' =>
+                            $calculation['total_price'],
+
+                        'notes' =>
+                            $validated['notes'] ?? null,
+
+                        'status' => 'pending',
+                    ]);
+
+                // Menyimpan layanan tambahan
+
+                foreach (
+                    $calculation['services'] as $service
+                ) {
+
+                    $booking->bookingServices()->create([
+                        'additional_service_id' =>
+                            $service->id,
+
+                        'price' => $service->price,
+                        'quantity' => 1,
+                        'subtotal' => $service->price,
+                    ]);
+                }
+
+                // Memproses notifikasi melalui Go
+
+                $this->createBookingNotification(
+                    $booking,
+                    'booking_created'
+                );
+
+                return $booking->load([
+                    'cat',
+                    'room',
+                    'additionalServices',
+                    'payment',
                 ]);
 
-            // Menyimpan layanan tambahan
-
-            foreach ($calculation['services'] as $service) {
-
-                $booking->bookingServices()->create([
-                    'additional_service_id' => $service->id,
-                    'price' => $service->price,
-                    'quantity' => 1,
-                    'subtotal' => $service->price,
-                ]);
-            }
-
-            // Membuat notifikasi pemesanan
-
-            $request->user()
-                ->catstayNotifications()
-                ->create([
-                    'booking_id' => $booking->id,
-                    'title' => 'Pesanan Berhasil Dibuat',
-                    'message' => 'Pemesanan '
-                        . $booking->booking_code
-                        . ' berhasil dibuat.',
-                    'type' => 'booking',
-                    'is_read' => false,
-                ]);
-
-            return $booking->load([
-                'cat',
-                'room',
-                'additionalServices',
-                'payment',
-            ]);
-
-        }, 3);
+            },
+            3
+        );
 
         return response()->json([
             'success' => true,
@@ -325,6 +590,7 @@ class BookingController extends Controller
             ->find($id);
 
         if (!$booking) {
+
             return response()->json([
                 'success' => false,
                 'message' => 'Pemesanan tidak ditemukan.',
@@ -344,63 +610,66 @@ class BookingController extends Controller
 
     public function cancel(Request $request, $id)
     {
-        return DB::transaction(function () use (
-            $request,
-            $id
-        ) {
-            $booking = $request->user()
-                ->bookings()
-                ->lockForUpdate()
-                ->find($id);
+        return DB::transaction(
+            function () use ($request, $id) {
 
-            if (!$booking) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Pemesanan tidak ditemukan.',
-                ], 404);
-            }
+                $booking = $request->user()
+                    ->bookings()
+                    ->lockForUpdate()
+                    ->find($id);
 
-            if ($booking->status !== 'pending') {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Pemesanan tidak dapat dibatalkan.',
-                ], 409);
-            }
+                if (!$booking) {
 
-            // Mencegah pembatalan jika pembayaran sedang diproses
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Pemesanan tidak ditemukan.',
+                    ], 404);
+                }
 
-            if ($booking->payment()
-                ->whereIn('status', ['pending', 'verified'])
-                ->exists()) {
+                if ($booking->status !== 'pending') {
 
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Pemesanan memiliki pembayaran yang sedang diproses atau telah diverifikasi.',
-                ], 409);
-            }
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Pemesanan tidak dapat dibatalkan.',
+                    ], 409);
+                }
 
-            $booking->update([
-                'status' => 'cancelled',
-            ]);
+                // Mencegah pembatalan pembayaran aktif
 
-            $request->user()
-                ->catstayNotifications()
-                ->create([
-                    'booking_id' => $booking->id,
-                    'title' => 'Pesanan Dibatalkan',
-                    'message' => 'Pemesanan '
-                        . $booking->booking_code
-                        . ' telah dibatalkan.',
-                    'type' => 'booking',
-                    'is_read' => false,
+                if (
+                    $booking->payment()
+                        ->whereIn(
+                            'status',
+                            ['pending', 'verified']
+                        )
+                        ->exists()
+                ) {
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Pemesanan memiliki pembayaran yang sedang diproses atau telah diverifikasi.',
+                    ], 409);
+                }
+
+                $booking->update([
+                    'status' => 'cancelled',
                 ]);
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Pemesanan berhasil dibatalkan.',
-                'data' => $booking->refresh(),
-            ]);
+                // Memproses notifikasi pembatalan melalui Go
 
-        }, 3);
+                $this->createBookingNotification(
+                    $booking,
+                    'booking_cancelled'
+                );
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Pemesanan berhasil dibatalkan.',
+                    'data' => $booking->refresh(),
+                ]);
+
+            },
+            3
+        );
     }
 }

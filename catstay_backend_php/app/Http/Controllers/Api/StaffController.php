@@ -4,12 +4,49 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
+use App\Services\GoService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Carbon;
 
 class StaffController extends Controller
 {
+
+    public function __construct(private GoService $goService)
+    {
+    }
+
+    private function createNotification(
+        Booking $booking,
+        string $event,
+        string $title,
+        string $message,
+        string $type
+    ): void {
+        $notification = $this->goService->processNotification(
+            $event,
+            (int) $booking->user_id,
+            (int) $booking->id,
+            $booking->booking_code,
+            $booking->cat->name
+        );
+
+        if ($notification === null || ($notification['type'] ?? null) !== $type) {
+            $notification = [
+                'title' => $title,
+                'message' => $message,
+            ];
+        }
+
+        $booking->user->catstayNotifications()->create([
+            'booking_id' => $booking->id,
+            'title' => $notification['title'],
+            'message' => $notification['message'],
+            'type' => $type,
+            'is_read' => false,
+        ]);
+    }
+
     // ==========================================
     // DAFTAR PEMESANAN PELANGGAN
     // ==========================================
@@ -110,14 +147,13 @@ class StaffController extends Controller
                 'status' => 'checked_in',
             ]);
 
-            $booking->user->catstayNotifications()->create([
-                'booking_id' => $booking->id,
-                'title' => 'Check-in Berhasil',
-                'message' => $booking->cat->name
-                    . ' telah masuk ke penitipan CatStay.',
-                'type' => 'booking',
-                'is_read' => false,
-            ]);
+            $this->createNotification(
+                $booking,
+                'checked_in',
+                'Check-in Berhasil',
+                $booking->cat->name . ' telah masuk ke penitipan CatStay.',
+                'booking'
+            );
 
             return response()->json([
                 'success' => true,
@@ -150,15 +186,14 @@ class StaffController extends Controller
                 'status' => 'completed',
             ]);
 
-            $booking->user->catstayNotifications()->create([
-                'booking_id' => $booking->id,
-                'title' => 'Penitipan Selesai',
-                'message' => 'Penitipan '
-                    . $booking->cat->name
+            $this->createNotification(
+                $booking,
+                'checked_out',
+                'Penitipan Selesai',
+                'Penitipan ' . $booking->cat->name
                     . ' telah selesai. Terima kasih telah menggunakan CatStay.',
-                'type' => 'booking',
-                'is_read' => false,
-            ]);
+                'booking'
+            );
 
             return response()->json([
                 'success' => true,

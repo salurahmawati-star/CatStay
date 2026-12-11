@@ -37,5 +37,6 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="MICROSERVICE_ENABLED" value="false" force="true"/>
     </php>
 </phpunit>
