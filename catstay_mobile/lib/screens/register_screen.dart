@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
+import '../controllers/auth_controller.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  State<RegisterScreen> createState() =>
-      _RegisterScreenState();
+  State<RegisterScreen> createState() => _RegisterScreenState();
 }
 
 class _RegisterScreenState extends State<RegisterScreen> {
@@ -66,14 +67,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
             validator: validator,
             decoration: InputDecoration(
               hintText: hint,
-              hintStyle: const TextStyle(
-                fontSize: 13,
-                color: Colors.grey,
-              ),
-              prefixIcon: Icon(
-                icon,
-                color: AppTheme.primary,
-              ),
+              hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
+              prefixIcon: Icon(icon, color: AppTheme.primary),
               suffixIcon: suffixIcon,
               filled: true,
               fillColor: Colors.white,
@@ -83,16 +78,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: AppTheme.border,
-                ),
+                borderSide: const BorderSide(color: AppTheme.border),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(
-                  color: AppTheme.primary,
-                  width: 2,
-                ),
+                borderSide: const BorderSide(color: AppTheme.primary, width: 2),
               ),
             ),
           ),
@@ -101,17 +91,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  // Validasi registrasi sementara
-  void register() {
-    if (formKey.currentState!.validate()) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Validasi berhasil. Registrasi belum terhubung ke server.',
-          ),
-        ),
-      );
-    }
+  final auth = Get.find<AuthController>();
+
+  Future<void> register() async {
+    if (auth.isLoading.value || !formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    final success = await auth.register(
+      name: nameController.text,
+      email: emailController.text,
+      phone: phoneController.text,
+      password: passwordController.text,
+      passwordConfirmation: confirmController.text,
+    );
+    if (!mounted || !success) return;
+    Get.back();
   }
 
   @override
@@ -123,16 +116,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
         backgroundColor: AppTheme.background,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => Get.back(),
+          onPressed: () {
+            if (!auth.isLoading.value) Get.back();
+          },
         ),
       ),
 
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-            horizontal: 28,
-            vertical: 10,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 10),
           child: Form(
             key: formKey,
             child: Column(
@@ -198,8 +190,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   icon: Icons.person_outline,
                   controller: nameController,
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Nama lengkap wajib diisi';
                     }
                     return null;
@@ -214,8 +205,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: emailController,
                   keyboardType: TextInputType.emailAddress,
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Email wajib diisi';
                     }
 
@@ -235,13 +225,11 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: phoneController,
                   keyboardType: TextInputType.phone,
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Nomor telepon wajib diisi';
                     }
 
-                    if (!RegExp(r'^\+?[0-9]{10,15}$')
-                        .hasMatch(value.trim())) {
+                    if (!RegExp(r'^\+?[0-9]{10,15}$').hasMatch(value.trim())) {
                       return 'Nomor telepon tidak valid';
                     }
 
@@ -320,23 +308,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 // Tombol daftar
                 SizedBox(
                   height: 52,
-                  child: ElevatedButton(
-                    onPressed: register,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.primary,
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius:
-                        BorderRadius.circular(12),
+                  child: Obx(
+                    () => ElevatedButton(
+                      onPressed: auth.isLoading.value ? null : register,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      'Daftar',
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      child: auth.isLoading.value
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Text(
+                              'Daftar',
+                              style: GoogleFonts.poppins(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -346,8 +341,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 // Kembali ke Login
                 Wrap(
                   alignment: WrapAlignment.center,
-                  crossAxisAlignment:
-                  WrapCrossAlignment.center,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'Sudah punya akun?',
@@ -357,7 +351,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       ),
                     ),
                     TextButton(
-                      onPressed: () => Get.back(),
+                      onPressed: () {
+                        if (!auth.isLoading.value) Get.back();
+                      },
                       child: Text(
                         'Masuk',
                         style: GoogleFonts.poppins(

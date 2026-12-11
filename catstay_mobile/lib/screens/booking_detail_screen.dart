@@ -1,18 +1,139 @@
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import '../theme/app_theme.dart';
-import 'package:get/get.dart';
-import 'cat_report_screen.dart';
 
-class BookingDetailScreen extends StatelessWidget {
+import '../theme/app_theme.dart';
+
+import 'package:get/get.dart';
+
+import 'cat_report_screen.dart';
+import '../controllers/booking_controller.dart';
+import '../services/api_service.dart';
+import '../services/storage_service.dart';
+import '../config/api_config.dart';
+
+import 'package:http/http.dart' as http;
+import 'package:file_picker/file_picker.dart';
+
+class BookingDetailScreen extends StatefulWidget {
   final Map<String, dynamic> booking;
 
-  const BookingDetailScreen({
-    super.key,
-    required this.booking,
-  });
+  const BookingDetailScreen({super.key, required this.booking});
+
+  @override
+  State<BookingDetailScreen> createState() => _BookingDetailScreenState();
+}
+
+class _BookingDetailScreenState extends State<BookingDetailScreen> {
+  late Map<String, dynamic> booking = widget.booking;
+  bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final data = await Get.find<BookingController>().detail(
+        booking['bookingId'],
+      );
+      if (mounted) setState(() => booking = data);
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal memuat', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> action(Future<void> Function() run) async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      await run();
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+    if (mounted) await refresh();
+  }
+
+  Future<void> pay() async {
+    final method = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Metode Pembayaran'),
+        children: [
+          for (final entry in {
+            'cash': 'Bayar di Tempat',
+            'bank_transfer': 'Transfer Bank',
+            'e_wallet': 'E-Wallet',
+          }.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, entry.key),
+              child: Text(entry.value),
+            ),
+        ],
+      ),
+    );
+    if (method == null || !mounted) return;
+    await action(() async {
+      await ApiService.post('/bookings/${booking['bookingId']}/payment', {
+        'payment_method': method,
+      });
+    });
+  }
+
+  Future<void> uploadProof() async {
+    final result = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['jpg', 'jpeg', 'png', 'pdf'],
+    );
+    if (result.isEmpty || !mounted) return;
+    final file = result.single;
+    final path = file.path;
+    if (path == null) {
+      Get.snackbar('Perhatian', 'File harus dapat diakses.');
+      return;
+    }
+    try {
+      final size = await File(path).length();
+      if (!mounted) return;
+      if (size > 5 * 1024 * 1024) {
+        Get.snackbar('Perhatian', 'File maksimal 5 MB.');
+        return;
+      }
+    } catch (_) {
+      if (mounted) Get.snackbar('Gagal', 'File tidak dapat dibaca.');
+      return;
+    }
+    await action(() async {
+      final token = await StorageService.getToken();
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse(
+          '${ApiConfig.baseUrl}/bookings/${booking['bookingId']}/payment/proof',
+        ),
+      );
+      request.headers.addAll({
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      });
+      request.files.add(
+        await http.MultipartFile.fromPath('file', path, filename: file.name),
+      );
+      final response = await request.send().timeout(ApiConfig.timeout);
+      await response.stream.drain<void>().timeout(ApiConfig.timeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw ApiException('Upload gagal (${response.statusCode}).');
+      }
+    });
+  }
 
   // Format rupiah
   String rupiah(int amount) {
@@ -53,10 +174,7 @@ class BookingDetailScreen extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppTheme.brown,
-              ),
+              style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.brown),
             ),
           ),
 
@@ -86,9 +204,7 @@ class BookingDetailScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,8 +313,7 @@ class BookingDetailScreen extends StatelessWidget {
 
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             booking['catName'] ?? '-',
@@ -231,25 +346,13 @@ class BookingDetailScreen extends StatelessWidget {
               detailCard([
                 sectionTitle('Informasi Penitipan'),
 
-                infoRow(
-                  'Jenis Kamar',
-                  booking['roomName'],
-                ),
+                infoRow('Jenis Kamar', booking['roomName']),
 
-                infoRow(
-                  'Tanggal Masuk',
-                  formatDate(booking['checkIn']),
-                ),
+                infoRow('Tanggal Masuk', formatDate(booking['checkIn'])),
 
-                infoRow(
-                  'Tanggal Keluar',
-                  formatDate(booking['checkOut']),
-                ),
+                infoRow('Tanggal Keluar', formatDate(booking['checkOut'])),
 
-                infoRow(
-                  'Durasi Penitipan',
-                  '${booking['duration']} hari',
-                ),
+                infoRow('Durasi Penitipan', '${booking['duration']} hari'),
               ]),
 
               const SizedBox(height: 18),
@@ -258,30 +361,15 @@ class BookingDetailScreen extends StatelessWidget {
               detailCard([
                 sectionTitle('Perawatan Tambahan'),
 
-                infoRow(
-                  'Grooming',
-                  booking['grooming'] == true
-                      ? 'Ya'
-                      : 'Tidak',
-                ),
-
-                infoRow(
-                  'Makanan Tambahan',
-                  booking['extraFood'] == true
-                      ? 'Ya'
-                      : 'Tidak',
-                ),
-
-                const Divider(
-                  color: AppTheme.border,
-                ),
+                for (final service in booking['services'] as List? ?? [])
+                  infoRow(service['name'].toString(), 'Ya'),
+                if ((booking['services'] as List? ?? []).isEmpty)
+                  infoRow('Perawatan', 'Tidak ada'),
+                const Divider(color: AppTheme.border),
 
                 infoRow(
                   'Catatan Khusus',
-                  (booking['notes'] ?? '')
-                      .toString()
-                      .trim()
-                      .isEmpty
+                  (booking['notes'] ?? '').toString().trim().isEmpty
                       ? '-'
                       : booking['notes'].toString(),
                 ),
@@ -293,21 +381,13 @@ class BookingDetailScreen extends StatelessWidget {
               detailCard([
                 sectionTitle('Informasi Pembayaran'),
 
-                infoRow(
-                  'Metode Pembayaran',
-                  booking['paymentMethod'],
-                ),
+                infoRow('Metode Pembayaran', booking['paymentMethod']),
 
-                infoRow(
-                  'Status Pembayaran',
-                  'Belum Diverifikasi',
-                ),
+                infoRow('Status Pembayaran', booking['paymentStatus']),
 
                 const SizedBox(height: 8),
 
-                const Divider(
-                  color: AppTheme.border,
-                ),
+                const Divider(color: AppTheme.border),
 
                 const SizedBox(height: 8),
 
@@ -338,21 +418,68 @@ class BookingDetailScreen extends StatelessWidget {
 
               const SizedBox(height: 24),
 
+              if (busy) const LinearProgressIndicator(),
+              if (booking['rawStatus'] == 'pending' &&
+                  (booking['payment'] == null ||
+                      booking['payment']['status'] == 'rejected'))
+                ElevatedButton(
+                  onPressed: busy ? null : pay,
+                  child: const Text('Pilih / Ulangi Pembayaran'),
+                ),
+              if (booking['rawStatus'] == 'pending' &&
+                  booking['payment']?['status'] == 'pending' &&
+                  booking['payment']?['payment_method'] != 'cash')
+                ElevatedButton(
+                  onPressed: busy ? null : uploadProof,
+                  child: const Text('Upload Bukti Pembayaran'),
+                ),
+              if (booking['rawStatus'] == 'pending' &&
+                  (booking['payment'] == null ||
+                      booking['payment']['status'] == 'rejected'))
+                OutlinedButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (ctx) => AlertDialog(
+                              title: const Text('Batalkan pesanan?'),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, false),
+                                  child: const Text('Tidak'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(ctx, true),
+                                  child: const Text('Ya'),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (ok == true && mounted) {
+                            await action(() async {
+                              await ApiService.put(
+                                '/bookings/${booking['bookingId']}/cancel',
+                                {},
+                              );
+                            });
+                          }
+                        },
+                  child: const Text('Batalkan Pesanan'),
+                ),
+              TextButton(
+                onPressed: busy ? null : refresh,
+                child: const Text('Muat Ulang'),
+              ),
               // Tombol laporan kondisi kucing
               SizedBox(
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton.icon(
                   onPressed: () {
-                    Get.to(
-                          () => CatReportScreen(
-                        booking: booking,
-                      ),
-                    );
+                    Get.to(() => CatReportScreen(booking: booking));
                   },
-                  icon: const Icon(
-                    Icons.assignment_outlined,
-                  ),
+                  icon: const Icon(Icons.assignment_outlined),
                   label: Text(
                     'Lihat Laporan Kondisi Kucing',
                     style: GoogleFonts.poppins(

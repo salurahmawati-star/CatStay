@@ -1,12 +1,18 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'dart:io';
+
+import '../services/cat_photo_service.dart';
+
 import '../theme/app_theme.dart';
 import '../controllers/cat_controller.dart';
 
 class AddCatScreen extends StatefulWidget {
-  const AddCatScreen({super.key});
+  final Map<String, String>? cat;
+  const AddCatScreen({super.key, this.cat});
 
   @override
   State<AddCatScreen> createState() => _AddCatScreenState();
@@ -23,6 +29,38 @@ class _AddCatScreenState extends State<AddCatScreen> {
   final catController = Get.find<CatController>();
 
   String gender = 'Jantan';
+  bool saving = false;
+  XFile? photo;
+  String? savedId;
+  Future<void> pickPhoto() async {
+    try {
+      final selected = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 85,
+      );
+      if (selected == null || !mounted) return;
+      if (await selected.length() > 5 * 1024 * 1024) {
+        Get.snackbar('Perhatian', 'Foto maksimal 5 MB');
+        return;
+      }
+      if (mounted) setState(() => photo = selected);
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final cat = widget.cat;
+    if (cat != null) {
+      nameController.text = cat['name'] ?? '';
+      breedController.text = cat['breed'] ?? '';
+      ageController.text = cat['age'] ?? '';
+      notesController.text = cat['notes'] ?? '';
+      gender = cat['gender'] == 'Betina' ? 'Betina' : 'Jantan';
+    }
+  }
 
   @override
   void dispose() {
@@ -39,25 +77,15 @@ class _AddCatScreenState extends State<AddCatScreen> {
       hintText: hint,
       filled: true,
       fillColor: Colors.white,
-      hintStyle: GoogleFonts.poppins(
-        fontSize: 13,
-        color: Colors.grey,
-      ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      hintStyle: GoogleFonts.poppins(fontSize: 13, color: Colors.grey),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.primary,
-          width: 2,
-        ),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 2),
       ),
     );
   }
@@ -77,26 +105,28 @@ class _AddCatScreenState extends State<AddCatScreen> {
     );
   }
 
-  // Menyimpan data kucing
-  void saveCat() {
-    if (formKey.currentState!.validate()) {
-      catController.addCat({
+  Future<void> saveCat() async {
+    if (saving || !formKey.currentState!.validate()) return;
+    setState(() => saving = true);
+    try {
+      savedId = await catController.saveCat({
         'name': nameController.text.trim(),
         'breed': breedController.text.trim(),
         'age': ageController.text.trim(),
         'gender': gender,
         'notes': notesController.text.trim(),
-      });
-
+      }, id: savedId ?? widget.cat?['id']);
+      if (photo != null) {
+        await CatPhotoService.upload(savedId!, photo!.path);
+        await catController.loadCats();
+      }
+      if (!mounted) return;
       Get.back();
-
-      Get.snackbar(
-        'Berhasil',
-        'Data kucing berhasil ditambahkan.',
-        backgroundColor: AppTheme.peach,
-        colorText: AppTheme.brown,
-        snackPosition: SnackPosition.TOP,
-      );
+      Get.snackbar('Berhasil', 'Data kucing berhasil disimpan.');
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => saving = false);
     }
   }
 
@@ -109,7 +139,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
         centerTitle: true,
         surfaceTintColor: Colors.transparent,
         title: Text(
-          'Tambah Kucing',
+          widget.cat == null ? 'Tambah Kucing' : 'Edit Kucing',
           style: GoogleFonts.poppins(
             fontSize: 18,
             fontWeight: FontWeight.w600,
@@ -135,10 +165,20 @@ class _AddCatScreenState extends State<AddCatScreen> {
                       color: AppTheme.peach,
                       shape: BoxShape.circle,
                     ),
-                    child: const Icon(
-                      Icons.pets,
-                      size: 50,
-                      color: AppTheme.primary,
+                    child: InkWell(
+                      onTap: saving ? null : pickPhoto,
+                      child: photo == null
+                          ? const Icon(
+                              Icons.add_a_photo_outlined,
+                              size: 50,
+                              color: AppTheme.primary,
+                            )
+                          : ClipOval(
+                              child: Image.file(
+                                File(photo!.path),
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -149,12 +189,9 @@ class _AddCatScreenState extends State<AddCatScreen> {
 
                 TextFormField(
                   controller: nameController,
-                  decoration: inputDecoration(
-                    'Masukkan nama kucing',
-                  ),
+                  decoration: inputDecoration('Masukkan nama kucing'),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Nama kucing wajib diisi';
                     }
                     return null;
@@ -167,12 +204,9 @@ class _AddCatScreenState extends State<AddCatScreen> {
 
                 TextFormField(
                   controller: breedController,
-                  decoration: inputDecoration(
-                    'Contoh: Persia',
-                  ),
+                  decoration: inputDecoration('Contoh: Persia'),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Ras kucing wajib diisi';
                     }
                     return null;
@@ -185,12 +219,9 @@ class _AddCatScreenState extends State<AddCatScreen> {
 
                 TextFormField(
                   controller: ageController,
-                  decoration: inputDecoration(
-                    'Contoh: 2 tahun',
-                  ),
+                  decoration: inputDecoration('Contoh: 2 tahun'),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Usia kucing wajib diisi';
                     }
                     return null;
@@ -203,18 +234,10 @@ class _AddCatScreenState extends State<AddCatScreen> {
 
                 DropdownButtonFormField<String>(
                   initialValue: gender,
-                  decoration: inputDecoration(
-                    'Pilih jenis kelamin',
-                  ),
+                  decoration: inputDecoration('Pilih jenis kelamin'),
                   items: const [
-                    DropdownMenuItem(
-                      value: 'Jantan',
-                      child: Text('Jantan'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'Betina',
-                      child: Text('Betina'),
-                    ),
+                    DropdownMenuItem(value: 'Jantan', child: Text('Jantan')),
+                    DropdownMenuItem(value: 'Betina', child: Text('Betina')),
                   ],
                   onChanged: (value) {
                     if (value != null) {
@@ -243,7 +266,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                   width: double.infinity,
                   height: 54,
                   child: ElevatedButton(
-                    onPressed: saveCat,
+                    onPressed: saving ? null : saveCat,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
@@ -253,7 +276,7 @@ class _AddCatScreenState extends State<AddCatScreen> {
                       ),
                     ),
                     child: Text(
-                      'Simpan Data Kucing',
+                      saving ? 'Menyimpan...' : 'Simpan Data Kucing',
                       style: GoogleFonts.poppins(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,

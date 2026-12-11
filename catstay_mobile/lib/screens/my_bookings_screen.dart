@@ -1,14 +1,28 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+
 import '../theme/app_theme.dart';
 import '../controllers/booking_controller.dart';
 import 'booking_detail_screen.dart';
 
-class MyBookingsScreen extends StatelessWidget {
+class MyBookingsScreen extends StatefulWidget {
   const MyBookingsScreen({super.key});
+
+  @override
+  State<MyBookingsScreen> createState() => _MyBookingsScreenState();
+}
+
+class _MyBookingsScreenState extends State<MyBookingsScreen> {
+  final bookingController = Get.isRegistered<BookingController>()
+      ? Get.find<BookingController>()
+      : Get.put(BookingController(), permanent: true);
+  @override
+  void initState() {
+    super.initState();
+    bookingController.loadBookings();
+  }
 
   // Format rupiah
   String rupiah(int amount) {
@@ -25,10 +39,7 @@ class MyBookingsScreen extends StatelessWidget {
   }
 
   // Card pesanan
-  Widget bookingCard(
-      BuildContext context,
-      Map<String, dynamic> booking,
-      ) {
+  Widget bookingCard(BuildContext context, Map<String, dynamic> booking) {
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.only(bottom: 16),
@@ -36,9 +47,7 @@ class MyBookingsScreen extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: AppTheme.border,
-        ),
+        border: Border.all(color: AppTheme.border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,7 +166,7 @@ class MyBookingsScreen extends StatelessWidget {
               Expanded(
                 child: Text(
                   '${formatDate(booking['checkIn'])} - '
-                      '${formatDate(booking['checkOut'])}',
+                  '${formatDate(booking['checkOut'])}',
                   style: GoogleFonts.poppins(
                     fontSize: 12,
                     color: AppTheme.brown,
@@ -204,18 +213,13 @@ class MyBookingsScreen extends StatelessWidget {
             width: double.infinity,
             height: 44,
             child: OutlinedButton(
-              onPressed: () {
-                Get.to(
-                      () => BookingDetailScreen(
-                    booking: booking,
-                  ),
-                );
+              onPressed: () async {
+                await Get.to(() => BookingDetailScreen(booking: booking));
+                await bookingController.loadBookings();
               },
               style: OutlinedButton.styleFrom(
                 foregroundColor: AppTheme.primary,
-                side: const BorderSide(
-                  color: AppTheme.primary,
-                ),
+                side: const BorderSide(color: AppTheme.primary),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
@@ -236,14 +240,6 @@ class MyBookingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bookingController =
-    Get.isRegistered<BookingController>()
-        ? Get.find<BookingController>()
-        : Get.put(
-      BookingController(),
-      permanent: true,
-    );
-
     return Scaffold(
       backgroundColor: AppTheme.background,
 
@@ -262,6 +258,17 @@ class MyBookingsScreen extends StatelessWidget {
 
       body: SafeArea(
         child: Obx(() {
+          if (bookingController.loading.value) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (bookingController.error.value.isNotEmpty) {
+            return Center(
+              child: TextButton(
+                onPressed: bookingController.loadBookings,
+                child: Text(bookingController.error.value),
+              ),
+            );
+          }
           // Tampilan jika belum ada pesanan
           if (bookingController.bookings.isEmpty) {
             return Center(
@@ -299,7 +306,7 @@ class MyBookingsScreen extends StatelessWidget {
 
                     Text(
                       'Pesanan penitipan kucingmu '
-                          'akan ditampilkan di sini.',
+                      'akan ditampilkan di sini.',
                       textAlign: TextAlign.center,
                       style: GoogleFonts.poppins(
                         fontSize: 13,
@@ -324,37 +331,37 @@ class MyBookingsScreen extends StatelessWidget {
           }
 
           // Tampilan daftar pesanan
-          return ListView(
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(
-                'Riwayat Pemesanan',
-                style: GoogleFonts.poppins(
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.brown,
+          return RefreshIndicator(
+            onRefresh: bookingController.loadBookings,
+            child: ListView(
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  'Riwayat Pemesanan',
+                  style: GoogleFonts.poppins(
+                    fontSize: 22,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.brown,
+                  ),
                 ),
-              ),
 
-              const SizedBox(height: 8),
+                const SizedBox(height: 8),
 
-              Text(
-                'Pantau seluruh pesanan penitipan kucingmu.',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  color: AppTheme.brown,
+                Text(
+                  'Pantau seluruh pesanan penitipan kucingmu.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: AppTheme.brown,
+                  ),
                 ),
-              ),
 
-              const SizedBox(height: 24),
+                const SizedBox(height: 24),
 
-              ...bookingController.bookings.map(
-                    (booking) => bookingCard(
-                  context,
-                  booking,
+                ...bookingController.bookings.map(
+                  (booking) => bookingCard(context, booking),
                 ),
-              ),
-            ],
+              ],
+            ),
           );
         }),
       ),

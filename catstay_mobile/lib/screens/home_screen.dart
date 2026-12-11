@@ -1,8 +1,12 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
+import '../services/api_service.dart';
+
+import 'package:intl/intl.dart';
+
 import 'room_detail_screen.dart';
 import 'my_cats_screen.dart';
 import 'my_bookings_screen.dart';
@@ -10,43 +14,50 @@ import 'notification_screen.dart';
 import '../controllers/notification_controller.dart';
 import 'profile_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
-  // Data kamar sementara
-  static const rooms = [
-    {
-      'name': 'Standard Room',
-      'description': 'Kamar nyaman untuk satu kucing.',
-      'price': 'Rp50.000',
-      'icon': Icons.home_outlined,
-    },
-    {
-      'name': 'Deluxe Room',
-      'description': 'Ruangan lebih luas dan nyaman.',
-      'price': 'Rp75.000',
-      'icon': Icons.weekend_outlined,
-    },
-    {
-      'name': 'VIP Room',
-      'description': 'Kenyamanan ekstra untuk kucingmu.',
-      'price': 'Rp100.000',
-      'icon': Icons.star_outline,
-    },
-  ];
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late Future<List<Map<String, Object>>> rooms = loadRooms();
+  Future<List<Map<String, Object>>> loadRooms() async {
+    final response = await ApiService.get('/rooms', authenticated: false);
+    return (response['data'] as List).map((raw) {
+      final r = Map<String, dynamic>.from(raw as Map);
+      final name = r['name'].toString();
+      return <String, Object>{
+        'id': r['id'] as int,
+        'name': name,
+        'description': r['description']?.toString() ?? '',
+        'price': NumberFormat.currency(
+          locale: 'id_ID',
+          symbol: 'Rp',
+          decimalDigits: 0,
+        ).format(r['price_per_day']),
+        'price_per_day': r['price_per_day'] as int,
+        'facilities': (r['facilities'] as List? ?? [])
+            .map((e) => e.toString())
+            .toList(),
+        'icon': name.contains('VIP')
+            ? Icons.star_outline
+            : name.contains('Deluxe')
+            ? Icons.weekend_outlined
+            : Icons.home_outlined,
+      };
+    }).toList();
+  }
 
   // Pesan untuk fitur yang belum tersedia
   void showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   // Card kamar
-  Widget roomCard(
-      BuildContext context,
-      Map<String, Object> room,
-      ) {
+  Widget roomCard(BuildContext context, Map<String, Object> room) {
     return Card(
       color: Colors.white,
       elevation: 0,
@@ -82,8 +93,7 @@ class HomeScreen extends StatelessWidget {
 
               Expanded(
                 child: Column(
-                  crossAxisAlignment:
-                  CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       room['name'] as String,
@@ -131,10 +141,7 @@ class HomeScreen extends StatelessWidget {
                 ),
               ),
 
-              const Icon(
-                Icons.chevron_right,
-                color: AppTheme.primary,
-              ),
+              const Icon(Icons.chevron_right, color: AppTheme.primary),
             ],
           ),
         ),
@@ -144,13 +151,9 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final notificationController =
-    Get.isRegistered<NotificationController>()
+    final notificationController = Get.isRegistered<NotificationController>()
         ? Get.find<NotificationController>()
-        : Get.put(
-      NotificationController(),
-      permanent: true,
-    );
+        : Get.put(NotificationController(), permanent: true);
     return Scaffold(
       backgroundColor: AppTheme.background,
 
@@ -180,30 +183,27 @@ class HomeScreen extends StatelessWidget {
           ],
         ),
 
-
-          actions: [
-            Obx(
-                  () => IconButton(
-                onPressed: () {
-                  Get.to(() => const NotificationScreen());
-                },
-                icon: Badge(
-                  isLabelVisible:
-                  notificationController.unreadCount > 0,
-                  label: Text(
-                    '${notificationController.unreadCount}',
-                  ),
-                  backgroundColor: AppTheme.primary,
-                  child: const Icon(
-                    Icons.notifications_outlined,
-                    color: AppTheme.brown,
-                    size: 28,
-                  ),
+        actions: [
+          Obx(
+            () => IconButton(
+              onPressed: () async {
+                await Get.to(() => const NotificationScreen());
+                if (mounted) await notificationController.loadNotifications();
+              },
+              icon: Badge(
+                isLabelVisible: notificationController.unreadCount > 0,
+                label: Text('${notificationController.unreadCount}'),
+                backgroundColor: AppTheme.primary,
+                child: const Icon(
+                  Icons.notifications_outlined,
+                  color: AppTheme.brown,
+                  size: 28,
                 ),
               ),
             ),
-            const SizedBox(width: 10),
-          ],
+          ),
+          const SizedBox(width: 10),
+        ],
       ),
 
       // Isi halaman
@@ -227,10 +227,7 @@ class HomeScreen extends StatelessWidget {
 
               Text(
                 'Temukan tempat nyaman untuk kucing kesayanganmu.',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  color: AppTheme.brown,
-                ),
+                style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.brown),
               ),
 
               const SizedBox(height: 24),
@@ -247,8 +244,7 @@ class HomeScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Column(
-                        crossAxisAlignment:
-                        CrossAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Nyaman, Aman & Terawat',
@@ -274,11 +270,7 @@ class HomeScreen extends StatelessWidget {
 
                     const SizedBox(width: 12),
 
-                    const Icon(
-                      Icons.pets,
-                      size: 70,
-                      color: AppTheme.primary,
-                    ),
+                    const Icon(Icons.pets, size: 70, color: AppTheme.primary),
                   ],
                 ),
               ),
@@ -299,17 +291,41 @@ class HomeScreen extends StatelessWidget {
 
               Text(
                 'Pilih kamar yang sesuai dengan kebutuhan kucingmu.',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  color: AppTheme.brown,
-                ),
+                style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.brown),
               ),
 
               const SizedBox(height: 16),
 
               // Menampilkan daftar kamar
-              ...rooms.map(
-                    (room) => roomCard(context, room),
+              FutureBuilder<List<Map<String, Object>>>(
+                future: rooms,
+                builder: (context, snapshot) {
+                  if (snapshot.connectionState != ConnectionState.done) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (snapshot.hasError) {
+                    return Column(
+                      children: [
+                        Text('${snapshot.error}'),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            rooms = loadRooms();
+                          }),
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    );
+                  }
+                  final data = snapshot.data ?? [];
+                  if (data.isEmpty) {
+                    return const Text('Belum ada kamar tersedia.');
+                  }
+                  return Column(
+                    children: data
+                        .map((room) => roomCard(context, room))
+                        .toList(),
+                  );
+                },
               ),
             ],
           ),
@@ -317,7 +333,6 @@ class HomeScreen extends StatelessWidget {
       ),
 
       // Navigasi bawah
-
       bottomNavigationBar: BottomNavigationBar(
         type: BottomNavigationBarType.fixed,
         backgroundColor: Colors.white,
@@ -325,14 +340,15 @@ class HomeScreen extends StatelessWidget {
         unselectedItemColor: AppTheme.brown,
         currentIndex: 0,
 
-        onTap: (index) {
+        onTap: (index) async {
           if (index == 1) {
-            Get.to(() => const MyCatsScreen());
+            await Get.to(() => const MyCatsScreen());
           } else if (index == 2) {
-            Get.to(() => const MyBookingsScreen());
+            await Get.to(() => const MyBookingsScreen());
           } else if (index == 3) {
-            Get.to(() => const ProfileScreen());
+            await Get.to(() => const ProfileScreen());
           }
+          if (mounted) await notificationController.loadNotifications();
         },
 
         items: const [
@@ -340,10 +356,7 @@ class HomeScreen extends StatelessWidget {
             icon: Icon(Icons.home_outlined),
             label: 'Home',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.pets),
-            label: 'Kucing',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.pets), label: 'Kucing'),
           BottomNavigationBarItem(
             icon: Icon(Icons.receipt_long_outlined),
             label: 'Pesanan',

@@ -1,9 +1,14 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
 import 'login_screen.dart';
+import 'home_screen.dart';
+import '../controllers/auth_controller.dart';
+import '../controllers/profile_controller.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -19,10 +24,17 @@ class _SplashScreenState extends State<SplashScreen> {
   void initState() {
     super.initState();
 
-    // Berpindah ke halaman Login setelah 2 detik
-    timer = Timer(const Duration(seconds: 2), () {
-      if (mounted) {
-        Get.off(() => const LoginScreen());
+    timer = Timer(const Duration(seconds: 2), () async {
+      final auth = Get.isRegistered<AuthController>()
+          ? Get.find<AuthController>()
+          : Get.put(AuthController(), permanent: true);
+      final loggedIn = await auth.checkSession();
+      if (!mounted) return;
+      if (loggedIn) {
+        ProfileController.syncFromUser(auth.user);
+        Get.offAll(() => const HomeScreen());
+      } else {
+        Get.offAll(() => const LoginScreen());
       }
     });
   }
@@ -63,10 +75,7 @@ class _SplashScreenState extends State<SplashScreen> {
 
               Text(
                 'Penitipan Kucing Terpercaya',
-                style: GoogleFonts.poppins(
-                  fontSize: 12,
-                  color: AppTheme.brown,
-                ),
+                style: GoogleFonts.poppins(fontSize: 12, color: AppTheme.brown),
               ),
             ],
           ),

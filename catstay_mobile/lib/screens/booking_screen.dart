@@ -1,19 +1,18 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
+
 import '../theme/app_theme.dart';
 import '../controllers/cat_controller.dart';
+import 'add_cat_screen.dart';
 import 'booking_summary_screen.dart';
+import '../services/api_service.dart';
 
 class BookingScreen extends StatefulWidget {
   final Map<String, Object> room;
 
-  const BookingScreen({
-    super.key,
-    required this.room,
-  });
+  const BookingScreen({super.key, required this.room});
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
@@ -32,8 +31,40 @@ class _BookingScreenState extends State<BookingScreen> {
   DateTime? checkIn;
   DateTime? checkOut;
 
-  bool grooming = false;
-  bool extraFood = false;
+  List<Map<String, dynamic>> services = [];
+  final selectedServices = <int>{};
+  bool busy = false;
+  bool servicesLoading = true;
+  String servicesError = '';
+  @override
+  void initState() {
+    super.initState();
+    loadServices();
+  }
+
+  Future<void> loadServices() async {
+    setState(() {
+      servicesLoading = true;
+      servicesError = '';
+    });
+    try {
+      final response = await ApiService.get(
+        '/additional-services',
+        authenticated: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        services = (response['data'] as List)
+            .map((e) => Map<String, dynamic>.from(e as Map))
+            .toList();
+        selectedServices.clear();
+      });
+    } catch (e) {
+      if (mounted) setState(() => servicesError = e.toString());
+    } finally {
+      if (mounted) setState(() => servicesLoading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -47,21 +78,14 @@ class _BookingScreenState extends State<BookingScreen> {
       hintText: hint,
       filled: true,
       fillColor: Colors.white,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.primary,
-          width: 2,
-        ),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 2),
       ),
     );
   }
@@ -110,11 +134,7 @@ class _BookingScreenState extends State<BookingScreen> {
   }
 
   // Tampilan pilihan tanggal
-  Widget dateField(
-      String hint,
-      DateTime? date,
-      VoidCallback onTap,
-      ) {
+  Widget dateField(String hint, DateTime? date, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
@@ -126,13 +146,8 @@ class _BookingScreenState extends State<BookingScreen> {
           ),
         ),
         child: Text(
-          date == null
-              ? hint
-              : DateFormat('dd/MM/yyyy').format(date),
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            color: AppTheme.brown,
-          ),
+          date == null ? hint : DateFormat('dd/MM/yyyy').format(date),
+          style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.brown),
         ),
       ),
     );
@@ -144,27 +159,22 @@ class _BookingScreenState extends State<BookingScreen> {
       return 0;
     }
 
-    return DateTime.utc(
-      checkOut!.year,
-      checkOut!.month,
-      checkOut!.day,
-    ).difference(
-      DateTime.utc(
-        checkIn!.year,
-        checkIn!.month,
-        checkIn!.day,
-      ),
-    ).inDays;
+    return DateTime.utc(checkOut!.year, checkOut!.month, checkOut!.day)
+        .difference(DateTime.utc(checkIn!.year, checkIn!.month, checkIn!.day))
+        .inDays;
   }
 
   // Validasi pemesanan
-  void continueBooking() {
+  Future<void> continueBooking() async {
+    if (busy || servicesLoading || servicesError.isNotEmpty) return;
     if (!formKey.currentState!.validate()) {
       return;
     }
 
     if (selectedCat == null ||
-        selectedCat! >= catController.cats.length) {
+        !catController.cats.any(
+          (c) => int.tryParse(c['id'] ?? '') == selectedCat,
+        )) {
       Get.snackbar(
         'Perhatian',
         'Silakan pilih kucing yang akan dititipkan.',
@@ -184,7 +194,7 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
-    if (duration <= 0) {
+    if (duration <= 0 || duration > 365) {
       Get.snackbar(
         'Perhatian',
         'Tanggal keluar harus setelah tanggal masuk.',
@@ -194,22 +204,39 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
-    Get.to(
-          () => BookingSummaryScreen(
-        room: widget.room,
-        cat: Map<String, String>.from(
-          catController.cats[selectedCat!],
-        ),
-        checkIn: checkIn!,
-        checkOut: checkOut!,
-        duration: duration,
-        grooming: grooming,
-        extraFood: extraFood,
-        notes: notesController.text.trim(),
+    final request = <String, dynamic>{
+      'cat_id': selectedCat,
+      'room_id': widget.room['id'],
+      'check_in': DateFormat('yyyy-MM-dd').format(checkIn!),
+      'check_out': DateFormat('yyyy-MM-dd').format(checkOut!),
+      'additional_services': selectedServices.toList(),
+      'notes': notesController.text.trim(),
+    };
+    final cat = Map<String, String>.from(
+      catController.cats.firstWhere(
+        (c) => int.tryParse(c['id'] ?? '') == selectedCat,
       ),
     );
+    setState(() => busy = true);
+    try {
+      final result = await ApiService.post('/bookings/estimate', request);
+      if (!mounted) return;
+      await Get.to(
+        () => BookingSummaryScreen(
+          room: widget.room,
+          cat: cat,
+          checkIn: checkIn!,
+          checkOut: checkOut!,
+          request: request,
+          estimate: Map<String, dynamic>.from(result['data'] as Map),
+        ),
+      );
+    } catch (e) {
+      if (mounted) Get.snackbar('Estimasi gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
-
 
   @override
   Widget build(BuildContext context) {
@@ -246,9 +273,7 @@ class _BookingScreenState extends State<BookingScreen> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: AppTheme.border,
-                    ),
+                    border: Border.all(color: AppTheme.border),
                   ),
                   child: Row(
                     children: [
@@ -270,8 +295,7 @@ class _BookingScreenState extends State<BookingScreen> {
 
                       Expanded(
                         child: Column(
-                          crossAxisAlignment:
-                          CrossAxisAlignment.start,
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               widget.room['name'] as String,
@@ -303,19 +327,22 @@ class _BookingScreenState extends State<BookingScreen> {
                 label('Pilih Kucing'),
 
                 Obx(
-                      () => DropdownButtonFormField<int>(
-                    initialValue: selectedCat,
+                  () => DropdownButtonFormField<int>(
+                    initialValue:
+                        catController.cats.any(
+                          (c) => int.tryParse(c['id'] ?? '') == selectedCat,
+                        )
+                        ? selectedCat
+                        : null,
                     isExpanded: true,
                     decoration: inputDecoration(
                       'Pilih kucing yang akan dititipkan',
                     ),
                     items: List.generate(
                       catController.cats.length,
-                          (index) => DropdownMenuItem<int>(
-                        value: index,
-                        child: Text(
-                          catController.cats[index]['name']!,
-                        ),
+                      (index) => DropdownMenuItem<int>(
+                        value: int.parse(catController.cats[index]['id']!),
+                        child: Text(catController.cats[index]['name']!),
                       ),
                     ),
                     onChanged: (value) {
@@ -332,6 +359,21 @@ class _BookingScreenState extends State<BookingScreen> {
                   ),
                 ),
 
+                Obx(
+                  () => catController.loading.value
+                      ? const LinearProgressIndicator()
+                      : catController.error.value.isNotEmpty
+                      ? TextButton(
+                          onPressed: catController.loadCats,
+                          child: const Text('Gagal memuat kucing. Coba lagi'),
+                        )
+                      : catController.cats.isEmpty
+                      ? TextButton(
+                          onPressed: () => Get.to(() => const AddCatScreen()),
+                          child: const Text('Tambah kucing dahulu'),
+                        )
+                      : const SizedBox.shrink(),
+                ),
                 const SizedBox(height: 22),
 
                 label('Tanggal Masuk'),
@@ -339,7 +381,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 dateField(
                   'Pilih tanggal masuk',
                   checkIn,
-                      () => selectDate(true),
+                  () => selectDate(true),
                 ),
 
                 const SizedBox(height: 20),
@@ -349,7 +391,7 @@ class _BookingScreenState extends State<BookingScreen> {
                 dateField(
                   'Pilih tanggal keluar',
                   checkOut,
-                      () => selectDate(false),
+                  () => selectDate(false),
                 ),
 
                 const SizedBox(height: 16),
@@ -376,44 +418,38 @@ class _BookingScreenState extends State<BookingScreen> {
 
                 label('Perawatan Tambahan (Opsional)'),
 
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  activeColor: AppTheme.primary,
-                  title: Text(
-                    'Grooming',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      color: AppTheme.brown,
-                    ),
+                if (servicesLoading) const LinearProgressIndicator(),
+                if (servicesError.isNotEmpty)
+                  TextButton(
+                    onPressed: loadServices,
+                    child: Text(servicesError),
                   ),
-                  subtitle: const Text('Rp35.000'),
-                  value: grooming,
-                  onChanged: (value) {
-                    setState(() {
-                      grooming = value ?? false;
-                    });
-                  },
-                ),
-
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  activeColor: AppTheme.primary,
-                  title: Text(
-                    'Makanan Tambahan',
-                    style: GoogleFonts.poppins(
-                      fontSize: 14,
-                      color: AppTheme.brown,
+                ...services.map(
+                  (service) => CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: AppTheme.primary,
+                    title: Text(service['name'].toString()),
+                    subtitle: Text(
+                      NumberFormat.currency(
+                        locale: 'id_ID',
+                        symbol: 'Rp',
+                        decimalDigits: 0,
+                      ).format(service['price']),
                     ),
+                    value: selectedServices.contains(service['id']),
+                    onChanged: busy
+                        ? null
+                        : (value) {
+                            setState(() {
+                              if (value == true) {
+                                selectedServices.add(service['id'] as int);
+                              } else {
+                                selectedServices.remove(service['id']);
+                              }
+                            });
+                          },
                   ),
-                  subtitle: const Text('Rp15.000'),
-                  value: extraFood,
-                  onChanged: (value) {
-                    setState(() {
-                      extraFood = value ?? false;
-                    });
-                  },
                 ),
-
                 const SizedBox(height: 20),
 
                 label('Catatan Khusus (Opsional)'),
@@ -432,7 +468,10 @@ class _BookingScreenState extends State<BookingScreen> {
                   width: double.infinity,
                   height: 54,
                   child: ElevatedButton(
-                    onPressed: continueBooking,
+                    onPressed:
+                        busy || servicesLoading || servicesError.isNotEmpty
+                        ? null
+                        : continueBooking,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
@@ -442,7 +481,7 @@ class _BookingScreenState extends State<BookingScreen> {
                       ),
                     ),
                     child: Text(
-                      'Lanjut ke Estimasi Biaya',
+                      busy ? 'Memproses...' : 'Lanjut ke Estimasi Biaya',
                       style: GoogleFonts.poppins(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,

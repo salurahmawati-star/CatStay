@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
 import 'register_screen.dart';
 import 'home_screen.dart';
 import '../controllers/profile_controller.dart';
+import '../controllers/auth_controller.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -28,61 +30,41 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   // Desain kolom input
-  InputDecoration inputDecoration(
-      String hint,
-      IconData icon,
-      ) {
+  InputDecoration inputDecoration(String hint, IconData icon) {
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(
-        fontSize: 13,
-        color: Colors.grey,
-      ),
-      prefixIcon: Icon(
-        icon,
-        color: AppTheme.primary,
-      ),
+      hintStyle: const TextStyle(fontSize: 13, color: Colors.grey),
+      prefixIcon: Icon(icon, color: AppTheme.primary),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.all(16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.primary,
-          width: 2,
-        ),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 2),
       ),
     );
   }
 
-  // Login sementara untuk pengujian frontend
-  void login() {
-    if (formKey.currentState!.validate()) {
-      final profileController =
-      Get.isRegistered<ProfileController>()
-          ? Get.find<ProfileController>()
-          : Get.put(
-        ProfileController(),
-        permanent: true,
-      );
+  final auth = Get.find<AuthController>();
 
-      profileController.email.value =
-          emailController.text.trim();
-
-      Get.offAll(() => const HomeScreen());
-    }
+  Future<void> login() async {
+    if (auth.isLoading.value || !formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    final success = await auth.login(
+      email: emailController.text,
+      password: passwordController.text,
+    );
+    if (!mounted || !success) return;
+    ProfileController.syncFromUser(auth.user);
+    Get.offAll(() => const HomeScreen());
   }
 
   @override
@@ -174,9 +156,8 @@ class _LoginScreenState extends State<LoginScreen> {
                         return 'Email wajib diisi';
                       }
 
-                      if (!RegExp(
-                        r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
-                      ).hasMatch(value.trim())) {
+                      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                          .hasMatch(value.trim())) {
                         return 'Format email tidak valid';
                       }
 
@@ -200,24 +181,25 @@ class _LoginScreenState extends State<LoginScreen> {
                   TextFormField(
                     controller: passwordController,
                     obscureText: hidePassword,
-                    decoration: inputDecoration(
-                      'Masukkan kata sandi',
-                      Icons.lock_outline,
-                    ).copyWith(
-                      suffixIcon: IconButton(
-                        icon: Icon(
-                          hidePassword
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          color: AppTheme.brown,
+                    decoration:
+                        inputDecoration(
+                          'Masukkan kata sandi',
+                          Icons.lock_outline,
+                        ).copyWith(
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                              hidePassword
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              color: AppTheme.brown,
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                hidePassword = !hidePassword;
+                              });
+                            },
+                          ),
                         ),
-                        onPressed: () {
-                          setState(() {
-                            hidePassword = !hidePassword;
-                          });
-                        },
-                      ),
-                    ),
                     validator: (value) {
                       if (value == null || value.isEmpty) {
                         return 'Kata sandi wajib diisi';
@@ -232,22 +214,32 @@ class _LoginScreenState extends State<LoginScreen> {
                   // Tombol masuk
                   SizedBox(
                     height: 52,
-                    child: ElevatedButton(
-                      onPressed: login,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primary,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+                    child: Obx(
+                      () => ElevatedButton(
+                        onPressed: auth.isLoading.value ? null : login,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                      ),
-                      child: Text(
-                        'Masuk',
-                        style: GoogleFonts.poppins(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        child: auth.isLoading.value
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Text(
+                                'Masuk',
+                                style: GoogleFonts.poppins(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -268,7 +260,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                       TextButton(
                         onPressed: () {
-                          Get.to(() => const RegisterScreen());
+                          if (!auth.isLoading.value) {
+                            Get.to(() => const RegisterScreen());
+                          }
                         },
                         child: Text(
                           'Daftar',

@@ -1,19 +1,20 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
+import '../controllers/auth_controller.dart';
+import '../services/api_service.dart';
+import 'login_screen.dart';
 
 class ChangePasswordScreen extends StatefulWidget {
   const ChangePasswordScreen({super.key});
 
   @override
-  State<ChangePasswordScreen> createState() =>
-      _ChangePasswordScreenState();
+  State<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
 }
 
-class _ChangePasswordScreenState
-    extends State<ChangePasswordScreen> {
+class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   final formKey = GlobalKey<FormState>();
 
   final oldPasswordController = TextEditingController();
@@ -49,26 +50,21 @@ class _ChangePasswordScreenState
 
   // Desain input kata sandi
   InputDecoration passwordDecoration(
-      String hint,
-      bool isHidden,
-      VoidCallback onToggle,
-      ) {
+    String hint,
+    bool isHidden,
+    VoidCallback onToggle,
+  ) {
     return InputDecoration(
       hintText: hint,
       hintStyle: GoogleFonts.poppins(
         fontSize: 13,
         color: AppTheme.brown.withValues(alpha: 0.5),
       ),
-      prefixIcon: const Icon(
-        Icons.lock_outline,
-        color: AppTheme.primary,
-      ),
+      prefixIcon: const Icon(Icons.lock_outline, color: AppTheme.primary),
       suffixIcon: IconButton(
         onPressed: onToggle,
         icon: Icon(
-          isHidden
-              ? Icons.visibility_off_outlined
-              : Icons.visibility_outlined,
+          isHidden ? Icons.visibility_off_outlined : Icons.visibility_outlined,
           color: AppTheme.brown,
         ),
       ),
@@ -77,44 +73,38 @@ class _ChangePasswordScreenState
       contentPadding: const EdgeInsets.all(16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.primary,
-          width: 1.5,
-        ),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 1.5),
       ),
     );
   }
 
-  // Simulasi perubahan kata sandi
-  void changePassword() {
-    if (!formKey.currentState!.validate()) {
-      return;
+  // Perubahan kata sandi melalui API
+  bool busy = false;
+  Future<void> changePassword() async {
+    if (busy || !formKey.currentState!.validate()) return;
+    setState(() => busy = true);
+    try {
+      await ApiService.put('/change-password', {
+        'current_password': oldPasswordController.text,
+        'password': newPasswordController.text,
+        'password_confirmation': confirmPasswordController.text,
+      });
+      await Get.find<AuthController>().clearSession();
+      Get.offAll(() => const LoginScreen());
+      Get.snackbar('Berhasil', 'Kata sandi diubah. Silakan login kembali.');
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
-
-    Get.back();
-
-    Get.snackbar(
-      'Validasi Berhasil',
-      'Form kata sandi valid. Perubahan kata sandi '
-          'belum terhubung ke server.',
-      backgroundColor: AppTheme.peach,
-      colorText: AppTheme.brown,
-      snackPosition: SnackPosition.TOP,
-      margin: const EdgeInsets.all(16),
-      duration: const Duration(seconds: 4),
-    );
   }
 
   @override
@@ -175,7 +165,7 @@ class _ChangePasswordScreenState
 
                 Text(
                   'Perbarui kata sandi untuk menjaga '
-                      'keamanan akun CatStay kamu.',
+                  'keamanan akun CatStay kamu.',
                   style: GoogleFonts.poppins(
                     fontSize: 13,
                     color: AppTheme.brown,
@@ -196,7 +186,7 @@ class _ChangePasswordScreenState
                   decoration: passwordDecoration(
                     'Masukkan kata sandi lama',
                     hideOldPassword,
-                        () {
+                    () {
                       setState(() {
                         hideOldPassword = !hideOldPassword;
                       });
@@ -224,7 +214,7 @@ class _ChangePasswordScreenState
                   decoration: passwordDecoration(
                     'Masukkan kata sandi baru',
                     hideNewPassword,
-                        () {
+                    () {
                       setState(() {
                         hideNewPassword = !hideNewPassword;
                       });
@@ -260,10 +250,9 @@ class _ChangePasswordScreenState
                   decoration: passwordDecoration(
                     'Ulangi kata sandi baru',
                     hideConfirmPassword,
-                        () {
+                    () {
                       setState(() {
-                        hideConfirmPassword =
-                        !hideConfirmPassword;
+                        hideConfirmPassword = !hideConfirmPassword;
                       });
                     },
                   ),
@@ -304,7 +293,7 @@ class _ChangePasswordScreenState
                       Expanded(
                         child: Text(
                           'Gunakan kata sandi minimal 8 karakter '
-                              'dan hindari kata sandi yang mudah ditebak.',
+                          'dan hindari kata sandi yang mudah ditebak.',
                           style: GoogleFonts.poppins(
                             fontSize: 12,
                             color: AppTheme.brown,
@@ -323,7 +312,7 @@ class _ChangePasswordScreenState
                   width: double.infinity,
                   height: 54,
                   child: ElevatedButton(
-                    onPressed: changePassword,
+                    onPressed: busy ? null : changePassword,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,

@@ -1,9 +1,11 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+
 import '../theme/app_theme.dart';
+
 import 'package:get/get.dart';
+
 import 'payment_screen.dart';
 
 class BookingSummaryScreen extends StatelessWidget {
@@ -11,41 +13,22 @@ class BookingSummaryScreen extends StatelessWidget {
   final Map<String, String> cat;
   final DateTime checkIn;
   final DateTime checkOut;
-  final int duration;
-  final bool grooming;
-  final bool extraFood;
-  final String notes;
-
+  final Map<String, dynamic> request;
+  final Map<String, dynamic> estimate;
   const BookingSummaryScreen({
     super.key,
     required this.room,
     required this.cat,
     required this.checkIn,
     required this.checkOut,
-    required this.duration,
-    required this.grooming,
-    required this.extraFood,
-    required this.notes,
+    required this.request,
+    required this.estimate,
   });
-
-  // Mengubah harga kamar menjadi angka
-  int get roomPrice {
-    return int.parse(
-      room['price'].toString().replaceAll(
-        RegExp(r'[^0-9]'),
-        '',
-      ),
-    );
-  }
-
-  // Perhitungan biaya
-  int get roomTotal => roomPrice * duration;
-
-  int get groomingTotal => grooming ? 35000 : 0;
-
-  int get foodTotal => extraFood ? 15000 : 0;
-
-  int get total => roomTotal + groomingTotal + foodTotal;
+  int get duration => estimate['duration'] as int;
+  int get roomPrice => estimate['room_price'] as int;
+  int get roomTotal => estimate['room_total'] as int;
+  int get total => estimate['total_price'] as int;
+  String get notes => request['notes'].toString();
 
   // Format rupiah
   String rupiah(int amount) {
@@ -86,10 +69,7 @@ class BookingSummaryScreen extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              style: GoogleFonts.poppins(
-                fontSize: 13,
-                color: AppTheme.brown,
-              ),
+              style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.brown),
             ),
           ),
 
@@ -165,10 +145,7 @@ class BookingSummaryScreen extends StatelessWidget {
 
               Text(
                 'Periksa kembali data pemesanan sebelum melanjutkan pembayaran.',
-                style: GoogleFonts.poppins(
-                  fontSize: 13,
-                  color: AppTheme.brown,
-                ),
+                style: GoogleFonts.poppins(fontSize: 13, color: AppTheme.brown),
               ),
 
               const SizedBox(height: 24),
@@ -177,40 +154,19 @@ class BookingSummaryScreen extends StatelessWidget {
               summaryCard([
                 sectionTitle('Detail Penitipan'),
 
-                infoRow(
-                  'Jenis Kamar',
-                  room['name'].toString(),
-                ),
+                infoRow('Jenis Kamar', room['name'].toString()),
 
-                infoRow(
-                  'Nama Kucing',
-                  cat['name'] ?? '-',
-                ),
+                infoRow('Nama Kucing', cat['name'] ?? '-'),
 
-                infoRow(
-                  'Ras Kucing',
-                  cat['breed'] ?? '-',
-                ),
+                infoRow('Ras Kucing', cat['breed'] ?? '-'),
 
-                infoRow(
-                  'Tanggal Masuk',
-                  formatDate(checkIn),
-                ),
+                infoRow('Tanggal Masuk', formatDate(checkIn)),
 
-                infoRow(
-                  'Tanggal Keluar',
-                  formatDate(checkOut),
-                ),
+                infoRow('Tanggal Keluar', formatDate(checkOut)),
 
-                infoRow(
-                  'Durasi',
-                  '$duration hari',
-                ),
+                infoRow('Durasi', '$duration hari'),
 
-                infoRow(
-                  'Catatan Khusus',
-                  notes.isEmpty ? '-' : notes,
-                ),
+                infoRow('Catatan Khusus', notes.isEmpty ? '-' : notes),
               ]),
 
               const SizedBox(height: 20),
@@ -219,31 +175,18 @@ class BookingSummaryScreen extends StatelessWidget {
               summaryCard([
                 sectionTitle('Rincian Biaya'),
 
-                infoRow(
-                  'Harga kamar /hari',
-                  rupiah(roomPrice),
-                ),
+                infoRow('Harga kamar /hari', rupiah(roomPrice)),
+
+                infoRow('Penitipan ($duration hari)', rupiah(roomTotal)),
 
                 infoRow(
-                  'Penitipan ($duration hari)',
-                  rupiah(roomTotal),
-                ),
-
-                infoRow(
-                  'Grooming',
-                  grooming ? rupiah(groomingTotal) : '-',
-                ),
-
-                infoRow(
-                  'Makanan Tambahan',
-                  extraFood ? rupiah(foodTotal) : '-',
+                  'Perawatan tambahan',
+                  rupiah(estimate['additional_total'] as int),
                 ),
 
                 const SizedBox(height: 10),
 
-                const Divider(
-                  color: AppTheme.border,
-                ),
+                const Divider(color: AppTheme.border),
 
                 const SizedBox(height: 10),
 
@@ -283,10 +226,7 @@ class BookingSummaryScreen extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    const Icon(
-                      Icons.info_outline,
-                      color: AppTheme.brown,
-                    ),
+                    const Icon(Icons.info_outline, color: AppTheme.brown),
 
                     const SizedBox(width: 12),
 
@@ -316,16 +256,11 @@ class BookingSummaryScreen extends StatelessWidget {
             child: ElevatedButton(
               onPressed: () {
                 Get.to(
-                      () => PaymentScreen(
+                  () => PaymentScreen(
                     room: room,
-                    cat: cat,
-                    checkIn: checkIn,
-                    checkOut: checkOut,
                     duration: duration,
                     total: total,
-                    grooming: grooming,
-                    extraFood: extraFood,
-                    notes: notes,
+                    request: request,
                   ),
                 );
               },

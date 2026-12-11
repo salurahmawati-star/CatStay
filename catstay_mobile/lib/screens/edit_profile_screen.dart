@@ -1,7 +1,10 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+import 'package:image_picker/image_picker.dart';
+
+import 'dart:io';
+
 import '../theme/app_theme.dart';
 import '../controllers/profile_controller.dart';
 
@@ -9,12 +12,10 @@ class EditProfileScreen extends StatefulWidget {
   const EditProfileScreen({super.key});
 
   @override
-  State<EditProfileScreen> createState() =>
-      _EditProfileScreenState();
+  State<EditProfileScreen> createState() => _EditProfileScreenState();
 }
 
-class _EditProfileScreenState
-    extends State<EditProfileScreen> {
+class _EditProfileScreenState extends State<EditProfileScreen> {
   final formKey = GlobalKey<FormState>();
 
   final profileController = Get.find<ProfileController>();
@@ -29,9 +30,7 @@ class _EditProfileScreenState
     super.initState();
 
     // Mengambil data profil sebelumnya
-    nameController = TextEditingController(
-      text: profileController.name.value,
-    );
+    nameController = TextEditingController(text: profileController.name.value);
 
     emailController = TextEditingController(
       text: profileController.email.value,
@@ -57,41 +56,28 @@ class _EditProfileScreenState
   }
 
   // Desain input
-  InputDecoration inputDecoration(
-      String hint,
-      IconData icon,
-      ) {
+  InputDecoration inputDecoration(String hint, IconData icon) {
     return InputDecoration(
       hintText: hint,
       hintStyle: GoogleFonts.poppins(
         fontSize: 13,
         color: AppTheme.brown.withValues(alpha: 0.5),
       ),
-      prefixIcon: Icon(
-        icon,
-        color: AppTheme.primary,
-      ),
+      prefixIcon: Icon(icon, color: AppTheme.primary),
       filled: true,
       fillColor: Colors.white,
       contentPadding: const EdgeInsets.all(16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.border,
-        ),
+        borderSide: const BorderSide(color: AppTheme.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(
-          color: AppTheme.primary,
-          width: 1.5,
-        ),
+        borderSide: const BorderSide(color: AppTheme.primary, width: 1.5),
       ),
     );
   }
@@ -112,28 +98,45 @@ class _EditProfileScreenState
   }
 
   // Menyimpan perubahan profil
-  void saveProfile() {
-    if (!formKey.currentState!.validate()) {
-      return;
+  bool busy = false;
+  Future<void> pickPhoto() async {
+    if (busy) return;
+    setState(() => busy = true);
+    try {
+      final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+      if (picked == null || !mounted) return;
+      final extension = picked.path.split('.').last.toLowerCase();
+      if (!['jpg', 'jpeg', 'png'].contains(extension) ||
+          await File(picked.path).length() > 2 * 1024 * 1024) {
+        throw Exception('Pilih foto JPG atau PNG maksimal 2 MB.');
+      }
+      await profileController.uploadPhoto(picked.path);
+      if (mounted) Get.snackbar('Berhasil', 'Foto profil diperbarui.');
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
+  }
 
-    profileController.updateProfile(
-      newName: nameController.text.trim(),
-      newEmail: emailController.text.trim(),
-      newPhone: phoneController.text.trim(),
-      newAddress: addressController.text.trim(),
-    );
-
-    Get.back();
-
-    Get.snackbar(
-      'Berhasil',
-      'Data profil berhasil diperbarui.',
-      backgroundColor: AppTheme.peach,
-      colorText: AppTheme.brown,
-      snackPosition: SnackPosition.TOP,
-      margin: const EdgeInsets.all(16),
-    );
+  Future<void> saveProfile() async {
+    if (busy || !formKey.currentState!.validate()) return;
+    setState(() => busy = true);
+    try {
+      await profileController.saveRemote({
+        'name': nameController.text.trim(),
+        'email': emailController.text.trim(),
+        'phone': phoneController.text.trim(),
+        'address': addressController.text.trim(),
+      });
+      if (!mounted) return;
+      Navigator.pop(context);
+      Get.snackbar('Berhasil', 'Data profil berhasil diperbarui.');
+    } catch (e) {
+      if (mounted) Get.snackbar('Gagal', e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
@@ -170,19 +173,18 @@ class _EditProfileScreenState
                     decoration: BoxDecoration(
                       color: AppTheme.peach,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: AppTheme.primary,
-                        width: 2,
-                      ),
+                      border: Border.all(color: AppTheme.primary, width: 2),
                     ),
-                    child: const Icon(
-                      Icons.person_outline,
-                      size: 60,
-                      color: AppTheme.primary,
-                    ),
+                    child: profileController.avatar(60),
                   ),
                 ),
 
+                Center(
+                  child: TextButton(
+                    onPressed: busy ? null : pickPhoto,
+                    child: const Text('Ubah Foto Profil'),
+                  ),
+                ),
                 const SizedBox(height: 24),
 
                 Text(
@@ -211,15 +213,13 @@ class _EditProfileScreenState
 
                 TextFormField(
                   controller: nameController,
-                  textCapitalization:
-                  TextCapitalization.words,
+                  textCapitalization: TextCapitalization.words,
                   decoration: inputDecoration(
                     'Masukkan nama lengkap',
                     Icons.person_outline,
                   ),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Nama lengkap wajib diisi';
                     }
 
@@ -234,15 +234,13 @@ class _EditProfileScreenState
 
                 TextFormField(
                   controller: emailController,
-                  keyboardType:
-                  TextInputType.emailAddress,
+                  keyboardType: TextInputType.emailAddress,
                   decoration: inputDecoration(
                     'Masukkan email',
                     Icons.email_outlined,
                   ),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Email wajib diisi';
                     }
 
@@ -267,13 +265,11 @@ class _EditProfileScreenState
                     Icons.phone_outlined,
                   ),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Nomor telepon wajib diisi';
                     }
 
-                    if (!RegExp(r'^\+?[0-9]{10,15}$')
-                        .hasMatch(value.trim())) {
+                    if (!RegExp(r'^\+?[0-9]{10,15}$').hasMatch(value.trim())) {
                       return 'Nomor telepon tidak valid';
                     }
 
@@ -295,8 +291,7 @@ class _EditProfileScreenState
                     Icons.location_on_outlined,
                   ),
                   validator: (value) {
-                    if (value == null ||
-                        value.trim().isEmpty) {
+                    if (value == null || value.trim().isEmpty) {
                       return 'Alamat wajib diisi';
                     }
 
@@ -311,14 +306,13 @@ class _EditProfileScreenState
                   width: double.infinity,
                   height: 54,
                   child: ElevatedButton(
-                    onPressed: saveProfile,
+                    onPressed: busy ? null : saveProfile,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primary,
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
-                        borderRadius:
-                        BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(12),
                       ),
                     ),
                     child: Text(
@@ -340,4 +334,3 @@ class _EditProfileScreenState
     );
   }
 }
-

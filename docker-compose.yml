@@ -67,6 +67,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:8003:8003"
+      - "192.168.1.13:8003:8003"
     environment:
       LARAVEL_URL: http://laravel:8000
       RUST_URL: http://rust:8001

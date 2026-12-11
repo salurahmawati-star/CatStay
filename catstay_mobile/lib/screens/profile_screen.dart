@@ -1,32 +1,48 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:get/get.dart';
+
 import '../theme/app_theme.dart';
 import '../controllers/profile_controller.dart';
-import '../controllers/cat_controller.dart';
-import '../controllers/booking_controller.dart';
-import '../controllers/notification_controller.dart';
 import 'login_screen.dart';
+import '../controllers/auth_controller.dart';
 import 'edit_profile_screen.dart';
 import 'change_password_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final ProfileController profileController;
+  bool busy = false;
+  @override
+  void initState() {
+    super.initState();
+    profileController = Get.isRegistered<ProfileController>()
+        ? Get.find<ProfileController>()
+        : Get.put(ProfileController(), permanent: true);
+    refresh();
+  }
+
+  Future<void> refresh() async {
+    try {
+      await profileController.loadProfile();
+    } catch (e) {
+      if (mounted) showMessage(context, e.toString());
+    }
+  }
 
   // Pesan sementara
   void showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   // Informasi profil
-  Widget profileInfo(
-      IconData icon,
-      String label,
-      String value,
-      ) {
+  Widget profileInfo(IconData icon, String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
@@ -38,11 +54,7 @@ class ProfileScreen extends StatelessWidget {
               color: AppTheme.peach,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Icon(
-              icon,
-              color: AppTheme.primary,
-              size: 23,
-            ),
+            child: Icon(icon, color: AppTheme.primary, size: 23),
           ),
 
           const SizedBox(width: 14),
@@ -78,20 +90,10 @@ class ProfileScreen extends StatelessWidget {
   }
 
   // Menu pengaturan
-  Widget menuItem(
-      IconData icon,
-      String title,
-      VoidCallback onTap,
-      ) {
+  Widget menuItem(IconData icon, String title, VoidCallback onTap) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: 14,
-        vertical: 5,
-      ),
-      leading: Icon(
-        icon,
-        color: AppTheme.primary,
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      leading: Icon(icon, color: AppTheme.primary),
       title: Text(
         title,
         style: GoogleFonts.poppins(
@@ -100,63 +102,47 @@ class ProfileScreen extends StatelessWidget {
           color: AppTheme.brown,
         ),
       ),
-      trailing: const Icon(
-        Icons.chevron_right,
-        color: AppTheme.brown,
-      ),
+      trailing: const Icon(Icons.chevron_right, color: AppTheme.brown),
       onTap: onTap,
     );
   }
 
   // Konfirmasi keluar akun
-  void logout() {
-    Get.defaultDialog(
-      title: 'Keluar Akun',
-      titleStyle: GoogleFonts.poppins(
-        fontSize: 18,
-        fontWeight: FontWeight.w600,
-        color: AppTheme.brown,
-      ),
-      backgroundColor: AppTheme.background,
-      content: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Text(
+  Future<void> logout() async {
+    if (busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Keluar Akun'),
+        content: const Text(
           'Apakah kamu yakin ingin keluar dari akun CatStay?',
-          textAlign: TextAlign.center,
-          style: GoogleFonts.poppins(
-            fontSize: 13,
-            color: AppTheme.brown,
-          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Keluar'),
+          ),
+        ],
       ),
-      textConfirm: 'Keluar',
-      textCancel: 'Batal',
-      buttonColor: AppTheme.primary,
-      confirmTextColor: Colors.white,
-      cancelTextColor: AppTheme.primary,
-      onConfirm: () {
-        // Menghapus data sesi sementara
-        Get.delete<ProfileController>(force: true);
-        Get.delete<CatController>(force: true);
-        Get.delete<BookingController>(force: true);
-        Get.delete<NotificationController>(force: true);
-
-        Get.back();
-        Get.offAll(() => const LoginScreen());
-      },
     );
+    if (confirmed != true || !mounted) return;
+    setState(() => busy = true);
+    try {
+      await Get.find<AuthController>().logout();
+      Get.offAll(() => const LoginScreen());
+    } catch (e) {
+      if (mounted) showMessage(context, e.toString());
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final profileController =
-    Get.isRegistered<ProfileController>()
-        ? Get.find<ProfileController>()
-        : Get.put(
-      ProfileController(),
-      permanent: true,
-    );
-
     return Scaffold(
       backgroundColor: AppTheme.background,
 
@@ -195,22 +181,15 @@ class ProfileScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: Colors.white,
                         shape: BoxShape.circle,
-                        border: Border.all(
-                          color: AppTheme.primary,
-                          width: 2,
-                        ),
+                        border: Border.all(color: AppTheme.primary, width: 2),
                       ),
-                      child: const Icon(
-                        Icons.person_outline,
-                        size: 55,
-                        color: AppTheme.primary,
-                      ),
+                      child: profileController.avatar(55),
                     ),
 
                     const SizedBox(height: 16),
 
                     Obx(
-                          () => Text(
+                      () => Text(
                         profileController.name.value,
                         textAlign: TextAlign.center,
                         style: GoogleFonts.poppins(
@@ -224,7 +203,7 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 6),
 
                     Obx(
-                          () => Text(
+                      () => Text(
                         profileController.email.value,
                         style: GoogleFonts.poppins(
                           fontSize: 13,
@@ -256,12 +235,10 @@ class ProfileScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppTheme.border,
-                  ),
+                  border: Border.all(color: AppTheme.border),
                 ),
                 child: Obx(
-                      () => Column(
+                  () => Column(
                     children: [
                       profileInfo(
                         Icons.person_outline,
@@ -315,32 +292,19 @@ class ProfileScreen extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: AppTheme.border,
-                  ),
+                  border: Border.all(color: AppTheme.border),
                 ),
                 child: Column(
                   children: [
-                    menuItem(
-                      Icons.edit_outlined,
-                      'Ubah Profil',
-                          () {
-                        Get.to(() => const EditProfileScreen());
-                      },
-                    ),
+                    menuItem(Icons.edit_outlined, 'Ubah Profil', () {
+                      if (!busy) Get.to(() => const EditProfileScreen());
+                    }),
 
-                    const Divider(
-                      color: AppTheme.border,
-                      height: 1,
-                    ),
+                    const Divider(color: AppTheme.border, height: 1),
 
-                    menuItem(
-                      Icons.lock_outline,
-                      'Ubah Kata Sandi',
-                          () {
-                        Get.to(() => const ChangePasswordScreen());
-                      },
-                    ),
+                    menuItem(Icons.lock_outline, 'Ubah Kata Sandi', () {
+                      if (!busy) Get.to(() => const ChangePasswordScreen());
+                    }),
                   ],
                 ),
               ),
@@ -352,7 +316,7 @@ class ProfileScreen extends StatelessWidget {
                 width: double.infinity,
                 height: 52,
                 child: OutlinedButton.icon(
-                  onPressed: logout,
+                  onPressed: busy ? null : logout,
                   icon: const Icon(Icons.logout),
                   label: Text(
                     'Keluar Akun',
@@ -363,9 +327,7 @@ class ProfileScreen extends StatelessWidget {
                   ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.redAccent,
-                    side: const BorderSide(
-                      color: Colors.redAccent,
-                    ),
+                    side: const BorderSide(color: Colors.redAccent),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),

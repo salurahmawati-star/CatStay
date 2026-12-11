@@ -1,50 +1,19 @@
-
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+
 import '../theme/app_theme.dart';
+
 import 'package:get/get.dart';
+
 import 'booking_screen.dart';
 
 class RoomDetailScreen extends StatelessWidget {
   final Map<String, Object> room;
 
-  const RoomDetailScreen({
-    super.key,
-    required this.room,
-  });
+  const RoomDetailScreen({super.key, required this.room});
 
-  // Fasilitas berdasarkan jenis kamar
-  List<String> get facilities {
-    final name = room['name'];
-
-    if (name == 'VIP Room') {
-      return [
-        'Ruangan privat dan luas',
-        'Tempat tidur premium',
-        'Tempat makan dan minum',
-        'Pendingin ruangan',
-        'Pembersihan kamar rutin',
-        'Area bermain kucing',
-      ];
-    }
-
-    if (name == 'Deluxe Room') {
-      return [
-        'Ruangan lebih luas',
-        'Tempat tidur kucing',
-        'Tempat makan dan minum',
-        'Pendingin ruangan',
-        'Pembersihan kamar rutin',
-      ];
-    }
-
-    return [
-      'Tempat tidur kucing',
-      'Tempat makan dan minum',
-      'Pembersihan kamar rutin',
-      'Ventilasi udara',
-    ];
-  }
+  List<String> get facilities =>
+      (room['facilities'] as List? ?? []).map((e) => e.toString()).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +134,7 @@ class RoomDetailScreen extends StatelessWidget {
               const SizedBox(height: 14),
 
               ...facilities.map(
-                    (facility) => Padding(
+                (facility) => Padding(
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Row(
                     children: [
