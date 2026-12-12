@@ -8,6 +8,7 @@ RUN apt-get update && apt-get install -y \
     libxml2-dev \
     libpng-dev \
     libjpeg62-turbo-dev \
+    libicu-dev \
     && docker-php-ext-configure gd --with-jpeg \
     && docker-php-ext-install \
     pdo_mysql \
@@ -16,6 +17,7 @@ RUN apt-get update && apt-get install -y \
     bcmath \
     dom \
     gd \
+    intl \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
